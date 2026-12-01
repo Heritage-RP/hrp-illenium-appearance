@@ -99,6 +99,22 @@ Other resources follow the editor on the client: the local events `illenium-appe
 `illenium-appearance:client:customizationEnded` (one argument, `saved`: false when the player left without saving), and
 `exports['illenium-appearance']:isPlayerCustomizing()`.
 
+Another resource may run the whole character creation itself (identity, face, clothes, tattoos on a local ped, before
+the character exists) with these client exports:
+- `takeOverCreation()` → `true`: the calling resource holds the creation. While it is started, a new character opens no
+  editor here (no starting clothes, no routing bucket) and waits for its appearance; once it stops, the editor comes
+  back (also for a new character still waiting). A call from another resource replaces it (`creation owner replaced`).
+- `getCreationClothes(sex)` (`'male'` or `'female'`) → the drawables allowed at creation,
+  `{ components = { ["<id>"] = { drawable, … } }, props = { ["<id>"] = { drawable, … } } }` (ids as strings, drawables
+  sorted; a prop may always be taken off; a part absent keeps the starting clothes), or `nil` when the server declares no
+  creation clothes (any piece allowed).
+- `getTattoosByName(names)` → `{ [name] = { name, label, zone, collection, hashMale, hashFemale } }` for the names of
+  `Config.Tattoos` found (hair fades, `ZONE_HAIR`, left out).
+- `finishCreation(appearance)` → boolean, only from that resource while a new character waits: puts the appearance on the
+  player's ped (model and tattoos included), saves it as the creation save (free tattoos, creation clothes checked) and
+  gives the starting clothing items, like the editor's submit. It waits for the model: await it from JavaScript. `false`
+  (and a warning) from another resource, with no new character waiting or without an appearance.
+
 The menu's source is [Heritage-RP/hrp-illenium-appearance-ui](https://github.com/Heritage-RP/hrp-illenium-appearance-ui)
 (fork of iLLeniumStudios/illenium-appearance-source): build it there (`cd web && npm ci --legacy-peer-deps && npm test &&
 npm run build`), copy `web/dist/assets/index.<hash>.js` into `web/dist/assets/` here, delete the old bundle and update

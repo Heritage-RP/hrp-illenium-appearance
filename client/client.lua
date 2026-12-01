@@ -195,70 +195,66 @@ lib.callback.register('hrp-item-clothes:GetClothingListComp', function()
     return ClotheListComponentsStart
 end)
 
+-- Names of the starting clothing items (hrp-item-clothes) by component and prop id
+local START_COMPONENT_NAMES = { [1] = "mask", [7] = "chain", [8] = "undershirt", [11] = "jacket", [9] = "bodyarmor",
+    [5] = "bag", [4] = "pants", [6] = "shoes", [3] = "gloves" }
+local START_PROP_NAMES = { [0] = "hat", [1] = "glasses", [2] = "earrings", [6] = "watch", [7] = "bracelet" }
+
+---The starting clothing lists of a new character's appearance: `{ [name] = { drawable, texture } }` of each piece worn
+---(drawable ~= -1)
+---@param appearance table
+---@return table props, table components
+local function startingClothes(appearance)
+    local props, components = {}, {}
+    for _, prop in pairs(type(appearance.props) == "table" and appearance.props or {}) do
+        local name = START_PROP_NAMES[prop.prop_id]
+        if name and prop.drawable ~= -1 then props[name] = { prop.drawable, prop.texture } end
+    end
+    for _, comp in pairs(type(appearance.components) == "table" and appearance.components or {}) do
+        local name = START_COMPONENT_NAMES[comp.component_id]
+        if name and comp.drawable ~= -1 then components[name] = { comp.drawable, comp.texture } end
+    end
+    return props, components
+end
+
+---Saves a new character's appearance and asks for its starting clothing items (the creation editor's submit, and
+---finishCreation)
+---@param appearance table
+local function saveNewCharacter(appearance)
+    ClotheListPropsStart, ClotheListComponentsStart = startingClothes(appearance)
+    -- The character keeps what was picked: save it, and the server equips the matching clothing items in their clothing
+    -- slots (PRODUCTION-SERVER#104 — clearSkin() here left every new character naked)
+    TriggerServerEvent("illenium-appearance:server:saveAppearance", appearance)
+    TriggerServerEvent("clothes:GiveFirstClothing", ClotheListPropsStart, ClotheListComponentsStart)
+end
+
+-- Character creation held by another resource (PRODUCTION-SERVER#931, #933): a resource that runs the whole creation
+-- itself (identity, face, clothes, tattoos on a local ped) calls takeOverCreation; while it is started, a new character
+-- gets no editor here and waits for that resource's finishCreation, saved through the same path as the editor.
+local creationOwner = nil
+---The new character waiting for its appearance: { gender, onSubmit, onCancel }
+local pendingCreation = nil
+
+---The resource holding the creation, when it is started
+local function heldCreationBy()
+    if creationOwner and GetResourceState(creationOwner) == "started" then return creationOwner end
+    return nil
+end
+
 function InitializeCharacter(gender, onSubmit, onCancel)
+    local owner = heldCreationBy()
+    if owner then
+        pendingCreation = { gender = gender, onSubmit = onSubmit, onCancel = onCancel }
+        HrpLog.business.info("new character: creation held by another resource", { resource = owner })
+        return
+    end
+    pendingCreation = nil
     SetInitialClothes(Config.InitialPlayerClothes[gender])
     local config = getNewCharacterConfig()
     TriggerServerEvent("illenium-appearance:server:ChangeRoutingBucket")
     client.startPlayerCustomization(function(appearance)
         if (appearance) then
-            -- Reset clothing lists
-            local tempProps = {}
-            local tempComponents = {}
-            
-            -- Capture clothing from appearance (only items with drawable != -1)
-            for k, v in pairs(appearance) do
-                if k == 'props' then
-                    for _, prop in pairs(v) do
-                        if prop.drawable ~= -1 then
-                            if prop.prop_id == 0 then
-                                tempProps["hat"] = {prop.drawable, prop.texture}
-                            elseif prop.prop_id == 1 then
-                                tempProps["glasses"] = {prop.drawable, prop.texture}
-                            elseif prop.prop_id == 2 then
-                                tempProps["earrings"] = {prop.drawable, prop.texture}
-                            elseif prop.prop_id == 6 then
-                                tempProps["watch"] = {prop.drawable, prop.texture}
-                            elseif prop.prop_id == 7 then
-                                tempProps["bracelet"] = {prop.drawable, prop.texture}
-                            end
-                        end
-                    end
-                elseif k == 'components' then
-                    for _, comp in pairs(v) do
-                        if comp.drawable ~= -1 then
-                            if comp.component_id == 1 then
-                                tempComponents["mask"] = {comp.drawable, comp.texture}
-                            elseif comp.component_id == 7 then
-                                tempComponents["chain"] = {comp.drawable, comp.texture}
-                            elseif comp.component_id == 8 then
-                                tempComponents["undershirt"] = {comp.drawable, comp.texture}
-                            elseif comp.component_id == 11 then
-                                tempComponents["jacket"] = {comp.drawable, comp.texture}
-                            elseif comp.component_id == 9 then
-                                tempComponents["bodyarmor"] = {comp.drawable, comp.texture}
-                            elseif comp.component_id == 5 then
-                                tempComponents["bag"] = {comp.drawable, comp.texture}
-                            elseif comp.component_id == 4 then
-                                tempComponents["pants"] = {comp.drawable, comp.texture}
-                            elseif comp.component_id == 6 then
-                                tempComponents["shoes"] = {comp.drawable, comp.texture}
-                            elseif comp.component_id == 3 then
-                                tempComponents["gloves"] = {comp.drawable, comp.texture}
-                            end
-                        end
-                    end
-                end
-            end
-            
-            -- Update global lists with filtered items
-            ClotheListPropsStart = tempProps
-            ClotheListComponentsStart = tempComponents
-            
-            -- The character keeps what was picked: save it, and the server equips the matching clothing items in
-            -- their clothing slots (PRODUCTION-SERVER#104 — clearSkin() here left every new character naked)
-            TriggerServerEvent("illenium-appearance:server:saveAppearance", appearance)
-            TriggerServerEvent("clothes:GiveFirstClothing", ClotheListPropsStart, ClotheListComponentsStart)
-            
+            saveNewCharacter(appearance)
             if onSubmit then
                 onSubmit()
             end
@@ -269,6 +265,118 @@ function InitializeCharacter(gender, onSubmit, onCancel)
         TriggerServerEvent("illenium-appearance:server:ResetRoutingBucket")
     end, config)
 end
+
+-- The resource holding the creation stopped with a new character still waiting: the editor here, as before
+AddEventHandler("onClientResourceStop", function(resource)
+    if resource ~= creationOwner or not pendingCreation then return end
+    local pending = pendingCreation
+    pendingCreation = nil
+    HrpLog.business.warn("creation owner stopped: new character back to the editor", { resource = resource })
+    InitializeCharacter(pending.gender, pending.onSubmit, pending.onCancel)
+end)
+
+---Takes over the creation of new characters for the calling resource: while it is started, InitializeCharacter opens no
+---editor (no starting clothes, no routing bucket) and the new character waits for finishCreation. A call from another
+---resource replaces the owner.
+---@return boolean true, false when not called from another resource
+local function takeOverCreation()
+    local resource = GetInvokingResource()
+    if not resource then
+        HrpLog.api.warn("takeOverCreation: no calling resource")
+        return false
+    end
+    if creationOwner and creationOwner ~= resource then
+        HrpLog.business.warn("creation owner replaced", { previous = creationOwner, resource = resource })
+    else
+        HrpLog.business.info("creation taken over", { resource = resource })
+    end
+    creationOwner = resource
+    return true
+end
+
+---The clothes a new character of one sex may wear, when the server declares creation clothes
+---(hrp_appearance_creation_clothes, Config.CreationClothes; shared/creation_clothes.lua)
+---@param sex "male"|"female"
+---@return table? `{ components = { ["<component id>"] = { drawable, … } }, props = { ["<prop id>"] = { drawable, … } } }`:
+---the drawables allowed per part, ids as strings, drawables sorted ascending (any texture; a prop may always be taken off,
+---so drawable -1 is not listed; a part absent keeps the starting clothes of Config.InitialPlayerClothes; an empty part
+---list may arrive as an empty array); nil when no creation clothes are declared (any piece allowed) or `sex` is invalid
+local function getCreationClothes(sex)
+    if sex ~= "male" and sex ~= "female" then
+        HrpLog.api.warn("getCreationClothes: invalid sex", { sex = tostring(sex), resource = GetInvokingResource() })
+        return nil
+    end
+    local settings = CreationClothes.current()
+    if not settings then return nil end
+    local result = { components = {}, props = {} }
+    for kind, parts in pairs(settings[sex]) do
+        for id, allowed in pairs(parts) do
+            local list = {}
+            for drawable in pairs(allowed) do list[#list + 1] = drawable end
+            table.sort(list)
+            result[kind][tostring(id)] = list
+        end
+    end
+    return result
+end
+
+local TATTOO_FIELDS = { "name", "label", "zone", "collection", "hashMale", "hashFemale" }
+
+---Tattoos of Config.Tattoos by name (hair fades, ZONE_HAIR, left out)
+---@param names string[]
+---@return table `{ [name] = { name, label, zone, collection, hashMale, hashFemale } }`, the names found only
+local function getTattoosByName(names)
+    local wanted, result = {}, {}
+    for _, name in pairs(type(names) == "table" and names or {}) do
+        if type(name) == "string" then wanted[name] = true end
+    end
+    for zone, tattoos in pairs(Config.Tattoos) do
+        if zone ~= "ZONE_HAIR" then
+            for _, tattoo in ipairs(tattoos) do
+                if wanted[tattoo.name] and not result[tattoo.name] then
+                    local copy = {}
+                    for _, field in ipairs(TATTOO_FIELDS) do copy[field] = tattoo[field] end
+                    result[tattoo.name] = copy
+                end
+            end
+        end
+    end
+    return result
+end
+
+---Ends the creation of the new character waiting for its appearance (only the resource that took the creation over):
+---puts the appearance on the player's ped (model and tattoos included), saves it as the creation save and gives the
+---starting clothing items, like the editor's submit. Waits for the model to load: await it from another runtime.
+---@param appearance table an appearance (getPedAppearance's shape, `model` a model name)
+---@return boolean false when called by another resource, no new character waits or `appearance` is not one
+local function finishCreation(appearance)
+    local resource = GetInvokingResource()
+    if not resource or resource ~= creationOwner then
+        HrpLog.api.warn("finishCreation refused: not the creation owner", { resource = resource, owner = creationOwner })
+        return false
+    end
+    if not pendingCreation then
+        HrpLog.api.warn("finishCreation refused: no new character waiting", { resource = resource })
+        return false
+    end
+    if type(appearance) ~= "table" or type(appearance.model) ~= "string" then
+        HrpLog.api.warn("finishCreation refused: invalid appearance", { resource = resource })
+        return false
+    end
+    local pending = pendingCreation
+    pendingCreation = nil
+    client.setPlayerAppearance(appearance)
+    saveNewCharacter(appearance)
+    if pending.onSubmit then pending.onSubmit() end
+    Framework.CachePed()
+    HrpLog.business.info("creation finished by another resource", { resource = resource })
+    return true
+end
+
+exports("takeOverCreation", takeOverCreation)
+exports("getCreationClothes", getCreationClothes)
+exports("getTattoosByName", getTattoosByName)
+exports("finishCreation", finishCreation)
 
 function OpenShop(config, isPedMenu, shopType)
     config.chargeTattoos = not isPedMenu -- Config.ChargePerTattoo: each tattoo is paid when applied (game/nui.lua)
