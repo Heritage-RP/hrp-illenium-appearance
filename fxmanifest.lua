@@ -80,6 +80,7 @@ server_scripts {
 
 shared_scripts {
   "shared/config.lua",
+  "shared/disabled_shops.lua",
   "shared/blacklist.lua",
   "shared/peds.lua",
   "shared/tattoos.lua",

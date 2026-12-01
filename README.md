@@ -99,6 +99,13 @@ Other resources follow the editor on the client: the local events `illenium-appe
 `illenium-appearance:client:customizationEnded` (one argument, `saved`: false when the player left without saving), and
 `exports['illenium-appearance']:isPlayerCustomizing()`.
 
+A server whose own resource runs the shops turns this menu's stores off by type: the replicated convar
+`setr hrp_appearance_disabled_shops "clothing,barber,tattoo"` (also `surgeon`; empty, the default, keeps every store).
+Their zones, targets, peds and blips are not created; the character editor, outfits and clothing rooms stay
+(shared/disabled_shops.lua). That resource tells the server which tattoos it sold, so the next saves keep them:
+`exports['illenium-appearance']:allowTattoos(playerId, { { zone = "ZONE_TORSO", name = "<name of shared/tattoos.lua>" } })`
+(1 to 50; false and nothing recorded for an unknown tattoo or a player not connected; logged `tattoos allowed`).
+
 The menu's source is [Heritage-RP/hrp-illenium-appearance-ui](https://github.com/Heritage-RP/hrp-illenium-appearance-ui)
 (fork of iLLeniumStudios/illenium-appearance-source): build it there (`cd web && npm ci --legacy-peer-deps && npm test &&
 npm run build`), copy `web/dist/assets/index.<hash>.js` into `web/dist/assets/` here, delete the old bundle and update
