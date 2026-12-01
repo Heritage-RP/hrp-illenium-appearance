@@ -112,7 +112,8 @@ the character exists) with these client exports:
   `Config.Tattoos` found (hair fades, `ZONE_HAIR`, left out).
 - `finishCreation(appearance)` → boolean, only from that resource while a new character waits: puts the appearance on the
   player's ped (model and tattoos included), saves it as the creation save (free tattoos, creation clothes checked) and
-  gives the starting clothing items, like the editor's submit. It waits for the model: await it from JavaScript. `false`
+  gives the starting clothing items, like the editor's submit (a second after the save: the server reads their sex from
+  the ped it sees). It waits for the model and that second: await it from JavaScript. `false`
   (and a warning) from another resource, with no new character waiting or without an appearance.
 
 The menu's source is [Heritage-RP/hrp-illenium-appearance-ui](https://github.com/Heritage-RP/hrp-illenium-appearance-ui)

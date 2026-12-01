@@ -85,7 +85,10 @@ do
     client.ui.open()
     pick(client.ui.data)
     editorAppearance = H.deepcopy(client.ui.data)
+    local waited = false
+    C.Wait = function(ms) if ms == 1000 then waited = true end end
     client.ui.save()
+    check("editor: no wait before the starting clothing", not waited)
     check("editor: the appearance saved", sentCount(client, "illenium-appearance:server:saveAppearance") == 1)
     check("editor: the starting clothing asked", sentCount(client, "clothes:GiveFirstClothing") == 1)
     editorClothing = world.server.firstClothing
@@ -121,7 +124,16 @@ do
 
     local appearance = H.deepcopy(editorAppearance)
     appearance.model = "mp_f_freemode_01"
+    -- Wait(1000): the server reads the sex of the starting clothes from the ped it sees, synced after the model change
+    local waitedBetween = false
+    C.Wait = function(ms)
+        if ms == 1000 and sentCount(client, "illenium-appearance:server:saveAppearance") == 1
+            and sentCount(client, "clothes:GiveFirstClothing") == 0 then
+            waitedBetween = true
+        end
+    end
     check("finishCreation accepted from the owner", client.exports.finishCreation(appearance) == true)
+    check("the server given time to see the new ped between the save and the starting clothing", waitedBetween)
     check("the appearance put on the player's ped, model included", client.ped.model == H.joaat("mp_f_freemode_01"))
     check("the appearance saved once", sentCount(client, "illenium-appearance:server:saveAppearance") == 1)
     check("the starting clothing asked once", sentCount(client, "clothes:GiveFirstClothing") == 1)

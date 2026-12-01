@@ -220,11 +220,15 @@ end
 ---Saves a new character's appearance and asks for its starting clothing items (the creation editor's submit, and
 ---finishCreation)
 ---@param appearance table
-local function saveNewCharacter(appearance)
+---@param modelJustChanged boolean? the ped model was set right before (finishCreation)
+local function saveNewCharacter(appearance, modelJustChanged)
     ClotheListPropsStart, ClotheListComponentsStart = startingClothes(appearance)
     -- The character keeps what was picked: save it, and the server equips the matching clothing items in their clothing
     -- slots (PRODUCTION-SERVER#104 — clearSkin() here left every new character naked)
     TriggerServerEvent("illenium-appearance:server:saveAppearance", appearance)
+    -- The server reads the sex of the starting clothes from the ped model it sees, which syncs after the model change:
+    -- give it time to see the new ped, or it checks the items against the other sex's creation clothes
+    if modelJustChanged then Wait(1000) end
     TriggerServerEvent("clothes:GiveFirstClothing", ClotheListPropsStart, ClotheListComponentsStart)
 end
 
@@ -346,7 +350,8 @@ end
 
 ---Ends the creation of the new character waiting for its appearance (only the resource that took the creation over):
 ---puts the appearance on the player's ped (model and tattoos included), saves it as the creation save and gives the
----starting clothing items, like the editor's submit. Waits for the model to load: await it from another runtime.
+---starting clothing items, like the editor's submit. Waits for the model to load and the server to see the new
+---ped (1 s): await it from another runtime.
 ---@param appearance table an appearance (getPedAppearance's shape, `model` a model name)
 ---@return boolean false when called by another resource, no new character waits or `appearance` is not one
 local function finishCreation(appearance)
@@ -366,7 +371,7 @@ local function finishCreation(appearance)
     local pending = pendingCreation
     pendingCreation = nil
     client.setPlayerAppearance(appearance)
-    saveNewCharacter(appearance)
+    saveNewCharacter(appearance, true)
     if pending.onSubmit then pending.onSubmit() end
     Framework.CachePed()
     HrpLog.business.info("creation finished by another resource", { resource = resource })
