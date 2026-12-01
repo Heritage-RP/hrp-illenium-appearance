@@ -2,13 +2,13 @@
 -- server (PRODUCTION-SERVER#12). Run every spec with tests/run.sh (docker, nickblah/lua:5.4).
 --
 -- Each side gets its own environment (_ENV), like FiveM gives each script runtime its own globals:
---   client: shared/{config,blacklist,peds,tattoos,theme,creation_clothes,required_appearance}.lua, game/*.lua, client/defaults.lua, client/common.lua,
+--   client: shared/{config,disabled_shops,blacklist,peds,tattoos,theme,creation_clothes,required_appearance}.lua, game/*.lua, client/defaults.lua, client/common.lua,
 --           client/client.lua; client.exports holds the exports it declares, client.trigger runs the local events
 --           (onClientResourceStop…), client.sent the names of the server events it sent
--- H.newWorld options: money, charId, staff, convars (client convars by name: hrp_ui_theme…), resources (the started
+-- H.newWorld options: money, charId, staff, convars (convars by name, both sides: hrp_ui_theme…), resources (the started
 -- resources the client sees: { name, state = "started", peds = { "<hrp_appearance_ped value>", … },
 -- metadata = { [key] = { "<value>", … } }, files = { [path] = <decoded JSON table> } }).
---   server: shared/config.lua, shared/tattoos.lua, shared/creation_clothes.lua, shared/required_appearance.lua,
+--   server: shared/config.lua, shared/disabled_shops.lua, shared/tattoos.lua, shared/creation_clothes.lua, shared/required_appearance.lua,
 --           server/services/{init,shop,appearance}.lua, server/server.lua, server/permissions.lua; server.exports holds
 --           the exports it declares; ClothingService is a fake that keeps what it was asked to give
 --           (server.firstClothing), server.trigger runs the local events (ox:createdCharacter…), world.serverModel is
@@ -147,7 +147,11 @@ function H.newWorld(opts)
         HrpLog = newLog(server.logs),
         GetGameTimer = function() return 1000 end,
         IsPlayerAceAllowed = function() return opts.staff == true end,
-        GetConvar = function(_, fallback) return fallback end,
+        GetConvar = function(name, fallback)
+            local value = world.convars[name]
+            if value == nil then return fallback end
+            return value
+        end,
         RegisterServerEvent = function(name, fn) if fn then server.events[name] = fn end end,
         RegisterNetEvent = function(name, fn) if fn then server.events[name] = fn end end,
         AddEventHandler = function(name, fn)
@@ -180,6 +184,7 @@ function H.newWorld(opts)
     server.env = S
 
     H.load(S, "shared/config.lua")
+    H.load(S, "shared/disabled_shops.lua")
     H.load(S, "shared/tattoos.lua")
     H.load(S, "shared/creation_clothes.lua")
     H.load(S, "shared/required_appearance.lua")
@@ -347,6 +352,7 @@ function H.newClient(world)
     c.env = C
 
     H.load(C, "shared/config.lua")
+    H.load(C, "shared/disabled_shops.lua")
     H.load(C, "shared/blacklist.lua")
     H.load(C, "shared/peds.lua")
     H.load(C, "shared/tattoos.lua")

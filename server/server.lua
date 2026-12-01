@@ -119,6 +119,40 @@ exports("setRequiredAppearance", function(playerId, required)
     return true
 end)
 
+---@return boolean whether shared/tattoos.lua has a tattoo with this zone and name
+local function isConfigTattoo(zone, name)
+    local list = type(zone) == "string" and Config.Tattoos[zone]
+    if type(list) ~= "table" or type(name) ~= "string" then return false end
+    for i = 1, #list do
+        if list[i].name == name then return true end
+    end
+    return false
+end
+
+---Tattoos another resource has sold the player (its own tattoo parlour, PRODUCTION-SERVER#936): the next appearance
+---saves of this character may keep them, like the tattoos paid in this menu's shop.
+---@param playerId number server id of the player
+---@param tattoos table[] `{ { zone = "ZONE_TORSO", name = "<name of shared/tattoos.lua>" }, … }` (1 to 50)
+---@return boolean false when the player is not connected or a tattoo is unknown (nothing recorded)
+exports("allowTattoos", function(playerId, tattoos)
+    local id = tonumber(playerId)
+    if not id or not GetPlayerName(id) then return false end
+    local charId = Framework.GetPlayerID(id)
+    if not charId or type(tattoos) ~= "table" or #tattoos == 0 or #tattoos > 50 then return false end
+    for i = 1, #tattoos do
+        local tattoo = tattoos[i]
+        if type(tattoo) ~= "table" or not isConfigTattoo(tattoo.zone, tattoo.name) then
+            HrpLog.api.warn("tattoos not allowed: unknown tattoo", { source = id, resource = GetInvokingResource() })
+            return false
+        end
+    end
+    for i = 1, #tattoos do
+        AppearanceService.RecordPaidTattoo(id, charId, { zone = tattoos[i].zone, name = tattoos[i].name })
+    end
+    HrpLog.business.info("tattoos allowed", { source = id, count = #tattoos, resource = GetInvokingResource() })
+    return true
+end)
+
 -- Characters created this session that have not received their starting outfit yet: playerId -> charId.
 -- The outfit comes from the client, so it is accepted once, for the character that was just created
 -- (PRODUCTION-SERVER#104 — before, any client could send it again and again to get clothes and bags).
