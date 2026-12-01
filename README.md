@@ -113,8 +113,12 @@ the character exists) with these client exports:
 - `finishCreation(appearance)` → boolean, only from that resource while a new character waits: puts the appearance on the
   player's ped (model and tattoos included), saves it as the creation save (free tattoos, creation clothes checked) and
   gives the starting clothing items, like the editor's submit (a second after the save: the server reads their sex from
-  the ped it sees). It waits for the model and that second: await it from JavaScript. `false`
-  (and a warning) from another resource, with no new character waiting or without an appearance.
+  the ped it sees). It waits for the model and that second, and up to 5 s for the new character (the owner may hear it
+  is active before this resource does): await it from JavaScript. `false` (and a warning) from another resource, with no
+  new character waiting or without an appearance.
+- `releaseCreation()` → boolean, only from that resource: the new character waiting gets the editor here, when that
+  resource made no appearance for it (no scene for its origin, a failed `finishCreation`). Waits for the new character
+  like `finishCreation`. `false` (and a warning) from another resource or with no new character waiting.
 
 The menu's source is [Heritage-RP/hrp-illenium-appearance-ui](https://github.com/Heritage-RP/hrp-illenium-appearance-ui)
 (fork of iLLeniumStudios/illenium-appearance-source): build it there (`cd web && npm ci --legacy-peer-deps && npm test &&

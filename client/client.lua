@@ -245,14 +245,8 @@ local function heldCreationBy()
     return nil
 end
 
-function InitializeCharacter(gender, onSubmit, onCancel)
-    local owner = heldCreationBy()
-    if owner then
-        pendingCreation = { gender = gender, onSubmit = onSubmit, onCancel = onCancel }
-        HrpLog.business.info("new character: creation held by another resource", { resource = owner })
-        return
-    end
-    pendingCreation = nil
+---The editor of a new character: starting clothes, its own routing bucket, the customization menu
+local function openNewCharacterEditor(gender, onSubmit, onCancel)
     SetInitialClothes(Config.InitialPlayerClothes[gender])
     local config = getNewCharacterConfig()
     TriggerServerEvent("illenium-appearance:server:ChangeRoutingBucket")
@@ -270,14 +264,46 @@ function InitializeCharacter(gender, onSubmit, onCancel)
     end, config)
 end
 
+function InitializeCharacter(gender, onSubmit, onCancel)
+    local owner = heldCreationBy()
+    if owner then
+        pendingCreation = { gender = gender, onSubmit = onSubmit, onCancel = onCancel }
+        HrpLog.business.info("new character: creation held by another resource", { resource = owner })
+        return
+    end
+    pendingCreation = nil
+    openNewCharacterEditor(gender, onSubmit, onCancel)
+end
+
 -- The resource holding the creation stopped with a new character still waiting: the editor here, as before
 AddEventHandler("onClientResourceStop", function(resource)
     if resource ~= creationOwner or not pendingCreation then return end
     local pending = pendingCreation
     pendingCreation = nil
     HrpLog.business.warn("creation owner stopped: new character back to the editor", { resource = resource })
-    InitializeCharacter(pending.gender, pending.onSubmit, pending.onCancel)
+    openNewCharacterEditor(pending.gender, pending.onSubmit, pending.onCancel)
 end)
+
+---The owner and the framework both hear that the new character is active, in no set order: the owner's call may come
+---first, so it waits for the new character a little (PENDING_WAIT_TRIES × PENDING_WAIT_MS)
+local PENDING_WAIT_TRIES, PENDING_WAIT_MS = 100, 50
+local function waitPendingCreation()
+    for _ = 1, PENDING_WAIT_TRIES do
+        if pendingCreation then return pendingCreation end
+        Wait(PENDING_WAIT_MS)
+    end
+    return pendingCreation
+end
+
+---Refuses a call that does not come from the resource holding the creation
+local function fromCreationOwner(what)
+    local resource = GetInvokingResource()
+    if not resource or resource ~= creationOwner then
+        HrpLog.api.warn(what .. " refused: not the creation owner", { resource = resource, owner = creationOwner })
+        return nil
+    end
+    return resource
+end
 
 ---Takes over the creation of new characters for the calling resource: while it is started, InitializeCharacter opens no
 ---editor (no starting clothes, no routing bucket) and the new character waits for finishCreation. A call from another
@@ -355,17 +381,14 @@ end
 ---@param appearance table an appearance (getPedAppearance's shape, `model` a model name)
 ---@return boolean false when called by another resource, no new character waits or `appearance` is not one
 local function finishCreation(appearance)
-    local resource = GetInvokingResource()
-    if not resource or resource ~= creationOwner then
-        HrpLog.api.warn("finishCreation refused: not the creation owner", { resource = resource, owner = creationOwner })
-        return false
-    end
-    if not pendingCreation then
-        HrpLog.api.warn("finishCreation refused: no new character waiting", { resource = resource })
-        return false
-    end
+    local resource = fromCreationOwner("finishCreation")
+    if not resource then return false end
     if type(appearance) ~= "table" or type(appearance.model) ~= "string" then
         HrpLog.api.warn("finishCreation refused: invalid appearance", { resource = resource })
+        return false
+    end
+    if not waitPendingCreation() then
+        HrpLog.api.warn("finishCreation refused: no new character waiting", { resource = resource })
         return false
     end
     local pending = pendingCreation
@@ -378,10 +401,29 @@ local function finishCreation(appearance)
     return true
 end
 
+---Gives the new character waiting for its appearance back to the editor here (only the resource that took the creation
+---over): when that resource made no look for it (no scene for its origin) or its finishCreation failed. Waits for the
+---new character like finishCreation: await it from another runtime.
+---@return boolean true when the editor opened, false when called by another resource or no new character waits
+local function releaseCreation()
+    local resource = fromCreationOwner("releaseCreation")
+    if not resource then return false end
+    if not waitPendingCreation() then
+        HrpLog.api.warn("releaseCreation: no new character waiting", { resource = resource })
+        return false
+    end
+    local pending = pendingCreation
+    pendingCreation = nil
+    HrpLog.business.info("creation released: new character back to the editor", { resource = resource })
+    openNewCharacterEditor(pending.gender, pending.onSubmit, pending.onCancel)
+    return true
+end
+
 exports("takeOverCreation", takeOverCreation)
 exports("getCreationClothes", getCreationClothes)
 exports("getTattoosByName", getTattoosByName)
 exports("finishCreation", finishCreation)
+exports("releaseCreation", releaseCreation)
 
 function OpenShop(config, isPedMenu, shopType)
     config.chargeTattoos = not isPedMenu -- Config.ChargePerTattoo: each tattoo is paid when applied (game/nui.lua)

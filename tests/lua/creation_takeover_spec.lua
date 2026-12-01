@@ -102,6 +102,7 @@ end
 -- Held by the owner ----------------------------------------------------------------------------------------------------
 do
     local world, client, C = newCreation("started")
+    C.Wait = function() end
     check("finishCreation refused before any new character", client.exports.finishCreation(editorAppearance) == false)
     client.exports.takeOverCreation()
     check("finishCreation refused while no new character waits",
@@ -198,6 +199,54 @@ do -- a second resource takes over
     check("the first owner is refused now", client.exports.finishCreation(editorAppearance) == false)
     C.GetInvokingResource = function() return "second-selector" end
     check("the second owner finishes", client.exports.finishCreation(editorAppearance) == true)
+end
+
+do -- the owner's call before the framework's: finishCreation waits for the new character
+    local world, client, C = newCreation("started")
+    client.exports.takeOverCreation()
+    local waits = 0
+    C.Wait = function(ms)
+        if ms == 50 then
+            waits = waits + 1
+            if waits == 3 then C.InitializeCharacter("Male") end
+        end
+    end
+    check("finishCreation before InitializeCharacter: accepted once it comes",
+        client.exports.finishCreation(editorAppearance) == true and waits == 3)
+    check("finishCreation before InitializeCharacter: saved", sentCount(client, "illenium-appearance:server:saveAppearance") == 1)
+    waits = 0
+    C.Wait = function(ms) if ms == 50 then waits = waits + 1 end end
+    check("finishCreation with no new character at all: refused after the wait",
+        client.exports.finishCreation(editorAppearance) == false and waits == 100)
+end
+
+do -- releaseCreation: no look made by the owner, the editor here
+    local world, client, C = newCreation("started")
+    client.exports.takeOverCreation()
+    C.Wait = function() end
+    check("releaseCreation with no new character: false", client.exports.releaseCreation() == false
+        and warned(client, "releaseCreation: no new character waiting"))
+    local submitted = 0
+    C.InitializeCharacter("Female", function() submitted = submitted + 1 end)
+    C.GetInvokingResource = function() return "another-resource" end
+    check("releaseCreation refused from another resource", client.exports.releaseCreation() == false
+        and C.client.isPlayerCustomizing() == false)
+    C.GetInvokingResource = function() return OWNER end
+    local initial = 0
+    local setInitialClothes = C.SetInitialClothes
+    C.SetInitialClothes = function(...)
+        initial = initial + 1
+        return setInitialClothes(...)
+    end
+    check("releaseCreation from the owner: the editor opens", client.exports.releaseCreation() == true
+        and C.client.isPlayerCustomizing() == true)
+    check("released: the starting clothes put on and the routing bucket asked", initial == 1
+        and sentCount(client, "illenium-appearance:server:ChangeRoutingBucket") == 1)
+    check("released: no finishCreation after it", client.exports.finishCreation(editorAppearance) == false)
+    client.ui.open()
+    client.ui.save()
+    check("released: the editor's submit saves and runs the framework's callback",
+        sentCount(client, "illenium-appearance:server:saveAppearance") == 1 and submitted == 1)
 end
 
 -- Lists ------------------------------------------------------------------------------------------------------------------
