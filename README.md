@@ -99,6 +99,27 @@ Other resources follow the editor on the client: the local events `illenium-appe
 `illenium-appearance:client:customizationEnded` (one argument, `saved`: false when the player left without saving), and
 `exports['illenium-appearance']:isPlayerCustomizing()`.
 
+Another resource may run the whole character creation itself (identity, face, clothes, tattoos on a local ped, before
+the character exists) with these client exports:
+- `takeOverCreation()` → `true`: the calling resource holds the creation. While it is started, a new character opens no
+  editor here (no starting clothes, no routing bucket) and waits for its appearance; once it stops, the editor comes
+  back (also for a new character still waiting). A call from another resource replaces it (`creation owner replaced`).
+- `getCreationClothes(sex)` (`'male'` or `'female'`) → the drawables allowed at creation,
+  `{ components = { ["<id>"] = { drawable, … } }, props = { ["<id>"] = { drawable, … } } }` (ids as strings, drawables
+  sorted; a prop may always be taken off; a part absent keeps the starting clothes), or `nil` when the server declares no
+  creation clothes (any piece allowed).
+- `getTattoosByName(names)` → `{ [name] = { name, label, zone, collection, hashMale, hashFemale } }` for the names of
+  `Config.Tattoos` found (hair fades, `ZONE_HAIR`, left out).
+- `finishCreation(appearance)` → boolean, only from that resource while a new character waits: puts the appearance on the
+  player's ped (model and tattoos included), saves it as the creation save (free tattoos, creation clothes checked) and
+  gives the starting clothing items, like the editor's submit (a second after the save: the server reads their sex from
+  the ped it sees). It waits for the model and that second, and up to 5 s for the new character (the owner may hear it
+  is active before this resource does): await it from JavaScript. `false` (and a warning) from another resource, with no
+  new character waiting or without an appearance.
+- `releaseCreation()` → boolean, only from that resource: the new character waiting gets the editor here, when that
+  resource made no appearance for it (no scene for its origin, a failed `finishCreation`). Waits for the new character
+  like `finishCreation`. `false` (and a warning) from another resource or with no new character waiting.
+
 A server whose own resource runs the shops turns this menu's stores off by type: the replicated convar
 `setr hrp_appearance_disabled_shops "clothing,barber,tattoo"` (also `surgeon`; empty, the default, keeps every store).
 Their zones, targets, peds and blips are not created; the character editor, outfits and clothing rooms stay

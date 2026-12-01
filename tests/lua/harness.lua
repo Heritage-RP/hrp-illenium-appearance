@@ -3,7 +3,8 @@
 --
 -- Each side gets its own environment (_ENV), like FiveM gives each script runtime its own globals:
 --   client: shared/{config,disabled_shops,blacklist,peds,tattoos,theme,creation_clothes,required_appearance}.lua, game/*.lua, client/defaults.lua, client/common.lua,
---           client/client.lua
+--           client/client.lua; client.exports holds the exports it declares, client.trigger runs the local events
+--           (onClientResourceStop…), client.sent the names of the server events it sent
 -- H.newWorld options: money, charId, staff, convars (convars by name, both sides: hrp_ui_theme…), resources (the started
 -- resources the client sees: { name, state = "started", peds = { "<hrp_appearance_ped value>", … },
 -- metadata = { [key] = { "<value>", … } }, files = { [path] = <decoded JSON table> } }).
@@ -130,13 +131,6 @@ local function newLib(callbacks, call)
     return setmetatable({ callback = callback }, { __index = function() return stub end })
 end
 
-local function newExports()
-    return setmetatable({}, {
-        __call = function() end,
-        __index = function() return setmetatable({}, { __index = function() return stub end }) end,
-    })
-end
-
 ---A server with a fake database and wallet, and one client per connection. world.server.db[charId] is the saved skin.
 ---@return table world
 function H.newWorld(opts)
@@ -234,7 +228,7 @@ function H.newClient(world)
     local server = world.server
     -- overlays: head overlay index -> { style, opacity } set on the ped (none = 255, like the game)
     local ped = { model = joaat(world.model or "mp_m_freemode_01"), decorations = {}, overlays = {}, eyeColor = 0 }
-    local c = { ped = ped, nui = {}, sent = {}, logs = {}, events = {} }
+    local c = { ped = ped, nui = {}, sent = {}, logs = {}, events = {}, handlers = {}, exports = {} }
     local function resource(name)
         for _, r in ipairs(world.resources) do
             if r.name == name then return r end
@@ -327,7 +321,10 @@ function H.newClient(world)
         end,
         RegisterNUICallback = function(name, fn) c.nui[name] = fn end,
         RegisterNetEvent = function() end,
-        AddEventHandler = function() end,
+        AddEventHandler = function(name, fn)
+            c.handlers[name] = c.handlers[name] or {}
+            table.insert(c.handlers[name], fn)
+        end,
         -- Local events (game/customization.lua tells other resources the editor opened and closed)
         TriggerEvent = function(name, ...)
             c.events[#c.events + 1] = { name = name, args = { ... } }
@@ -336,7 +333,11 @@ function H.newClient(world)
             c.sent[#c.sent + 1] = name
             server.emit(name, ...)
         end,
-        exports = newExports(),
+        -- exports(name, fn) keeps the export in c.exports; exports['<resource>']:fn() calls a no-op
+        exports = setmetatable({}, {
+            __call = function(_, name, fn) c.exports[name] = fn end,
+            __index = function() return setmetatable({}, { __index = function() return stub end }) end,
+        }),
         _L = function(key) return key end,
     })
     -- world.holdServer: lib.callback.await waits (yields) until the test resumes it, like a slow network
@@ -393,6 +394,11 @@ function H.newClient(world)
             if d.overlay == hash then return true end
         end
         return false
+    end
+
+    ---A local client event (AddEventHandler: onClientResourceStop…), every handler in order
+    function c.trigger(name, ...)
+        for _, fn in ipairs(c.handlers[name] or {}) do fn(...) end
     end
 
     ---NUI post: JSON in both ways, like the browser
