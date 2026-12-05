@@ -287,6 +287,27 @@ local function getHairSettings(ped)
 end
 client.getHairSettings = getHairSettings
 
+-- Heads of the head blend: the game's 46 (0-45), and the heads a clothing DLC adds to the head component after them
+-- (component 0 drawables 46 and up): the slider goes up to the last head the ped has.
+local GAME_HEADS_MAX = 45
+local function getHeadBlendSettings(ped)
+    local headMax = math.max(GAME_HEADS_MAX, GetNumberOfPedDrawableVariations(ped, 0) - 1)
+    local function parent() return { min = 0, max = headMax } end
+    local function mix() return { min = 0, max = 1, factor = 0.1 } end
+    return {
+        shapeFirst = parent(),
+        shapeSecond = parent(),
+        shapeThird = parent(),
+        skinFirst = parent(),
+        skinSecond = parent(),
+        skinThird = parent(),
+        shapeMix = mix(),
+        skinMix = mix(),
+        thirdMix = mix(),
+    }
+end
+client.getHeadBlendSettings = getHeadBlendSettings
+
 local function getAppearanceSettings()
     local ped = {
         model = {
@@ -314,47 +335,7 @@ local function getAppearanceSettings()
         props[i] = getPropSettings(cache.ped, constants.PED_PROPS_IDS[i])
     end
 
-    local headBlend = {
-        shapeFirst = {
-            min = 0,
-            max = 45
-        },
-        shapeSecond = {
-            min = 0,
-            max = 45
-        },
-        shapeThird = {
-            min = 0,
-            max = 45
-        },
-        skinFirst = {
-            min = 0,
-            max = 45
-        },
-        skinSecond = {
-            min = 0,
-            max = 45
-        },
-        skinThird = {
-            min = 0,
-            max = 45
-        },
-        shapeMix = {
-            min = 0,
-            max = 1,
-            factor = 0.1,
-        },
-        skinMix = {
-            min = 0,
-            max = 1,
-            factor = 0.1,
-        },
-        thirdMix = {
-            min = 0,
-            max = 1,
-            factor = 0.1,
-        }
-    }
+    local headBlend = getHeadBlendSettings(cache.ped)
 
     local size = #constants.FACE_FEATURES
     local faceFeatures = table.create(0, size)
