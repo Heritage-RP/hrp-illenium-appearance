@@ -93,6 +93,7 @@ function H.load(env, path)
     file:close()
     source = source:gsub("`([^`\n]+)`", 'joaat("%1")')
     source = source:gsub("[^\n]+", function(line)
+        if not line:find("+=", 1, true) then return line end
         local head, target, expr, tail = line:match("^(.-)([%w_%.]+)%s*%+=%s*(.-)(%s+end%s*)$")
         if not head then
             head, target, expr = line:match("^(.-)([%w_%.]+)%s*%+=%s*(.-)%s*$")
